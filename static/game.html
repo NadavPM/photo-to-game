@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Play Your Character!</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            overflow: hidden;
+            background: #87CEEB; /* Sky blue */
+        }
+
+        #game-container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+        }
+
+        /* UI Overlay */
+        .ui-overlay {
+            position: absolute;
+            color: white;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
+            z-index: 100;
+        }
+
+        #score-display {
+            top: 20px;
+            left: 20px;
+            font-size: 24px;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 15px 25px;
+            border-radius: 10px;
+        }
+
+        #back-link {
+            top: 20px;
+            right: 20px;
+        }
+
+        #back-link a {
+            color: white;
+            text-decoration: none;
+            background: rgba(102, 126, 234, 0.8);
+            padding: 12px 24px;
+            border-radius: 8px;
+            transition: all 0.3s ease;
+            display: inline-block;
+            font-size: 16px;
+        }
+
+        #back-link a:hover {
+            background: rgba(102, 126, 234, 1);
+            transform: translateY(-2px);
+        }
+
+        #controls-hint {
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.6);
+            padding: 12px 30px;
+            border-radius: 25px;
+            font-size: 14px;
+            white-space: nowrap;
+        }
+
+        #win-screen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            padding: 40px 60px;
+            border-radius: 20px;
+            text-align: center;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+            display: none;
+        }
+
+        #win-screen h1 {
+            font-size: 48px;
+            margin-bottom: 20px;
+            animation: bounce 1s infinite;
+        }
+
+        #win-screen p {
+            font-size: 24px;
+            margin-bottom: 30px;
+        }
+
+        #win-screen button {
+            background: white;
+            color: #667eea;
+            border: none;
+            padding: 15px 40px;
+            font-size: 18px;
+            font-weight: bold;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        #win-screen button:hover {
+            transform: scale(1.1);
+        }
+
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+
+        #loading-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(135deg, #1a1a2e, #16213e);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 200;
+        }
+
+        .spinner {
+            width: 60px;
+            height: 60px;
+            border: 5px solid rgba(255, 255, 255, 0.3);
+            border-top-color: #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        #loading-text {
+            color: white;
+            font-size: 24px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container"></div>
+
+    <!-- Loading Screen -->
+    <div id="loading-screen">
+        <div class="spinner"></div>
+        <div id="loading-text">Loading your character...</div>
+    </div>
+
+    <!-- UI Overlays -->
+    <div id="score-display" class="ui-overlay">
+        Stars: <span id="star-count">0</span>/10
+    </div>
+
+    <div id="back-link" class="ui-overlay">
+        <a href="index.html">← Back to Upload</a>
+    </div>
+
+    <div id="controls-hint" class="ui-overlay">
+        WASD / Arrows = Move | Space = Jump
+    </div>
+
+    <!-- Win Screen -->
+    <div id="win-screen">
+        <h1>🎉 YOU WIN! 🎉</h1>
+        <p id="win-time">Time: <span id="time-value">0</span>s</p>
+        <button onclick="resetGame()">Play Again</button>
+    </div>
+
+    <!-- Three.js -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+        // ===========================
+        // Game Configuration
+        // ===========================
+        const MOVEMENT_SPEED = 10;
+        const JUMP_FORCE = 12;
+        const GRAVITY = -30;
+        const STAR_COLLECT_DISTANCE = 1.5;
+
+        // ===========================
+        // Game State
+        // ===========================
+        let scene, camera, renderer;
+        let character = null;
+        let characterMixer = null;
+        let ground, platforms = [];
+        let stars = [];
+        let starsCollected = 0;
+        let gameStartTime = null;
+        let gameWon = false;
+
+        // Player physics
+        let velocity = new THREE.Vector3();
+        let isOnGround = false;
+        let characterPosition = new THREE.Vector3(0, 0.5, 0);
+
+        // Input state
+        let keys = {};
+
+        // ===========================
+        // Get Model ID from URL
+        // ===========================
+        const urlParams = new URLSearchParams(window.location.search);
+        const modelId = urlParams.get('model');
+
+        if (!modelId) {
+            alert('No model ID provided!');
+            window.location.href = 'index.html';
+        }
+
+        // ===========================
+        // Initialize Scene
+        // ===========================
+        function initScene() {
+            // Scene setup
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x87CEEB); // Sky blue
+            scene.fog = new THREE.Fog(0x87CEEB, 10, 100);
+
+            // Camera setup (third-person)
+            camera = new THREE.PerspectiveCamera(
+                60,
+                window.innerWidth / window.innerHeight,
+                0.1,
+                1000
+            );
+            camera.position.set(0, 5, 10);
+
+            // Renderer setup
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            document.getElementById('game-container').appendChild(renderer.domElement);
+
+            // Lighting
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(10, 20, 10);
+            directionalLight.castShadow = true;
+            directionalLight.shadow.mapSize.width = 2048;
+            directionalLight.shadow.mapSize.height = 2048;
+            directionalLight.shadow.camera.left = -50;
+            directionalLight.shadow.camera.right = 50;
+            directionalLight.shadow.camera.top = 50;
+            directionalLight.shadow.camera.bottom = -50;
+            scene.add(directionalLight);
+
+            // Hemisphere light for better outdoor look
+            const hemiLight = new THREE.HemisphereLight(0x87CEEB, 0x4a7c4e, 0.4);
+            scene.add(hemiLight);
+
+            console.log('Scene initialized');
+        }
+
+        // ===========================
+        // Create Environment
+        // ===========================
+        function createEnvironment() {
+            // Ground plane
+            const groundGeometry = new THREE.PlaneGeometry(50, 50);
+            const groundMaterial = new THREE.MeshStandardMaterial({
+                color: 0x4a7c4e, // Grass green
+                roughness: 0.8,
+                metalness: 0.2
+            });
+            ground = new THREE.Mesh(groundGeometry, groundMaterial);
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
+
+            // Invisible walls (collision boxes)
+            const wallMaterial = new THREE.MeshBasicMaterial({
+                visible: false
+            });
+
+            const walls = [
+                { pos: [0, 2, -25], size: [50, 4, 1] },  // Back
+                { pos: [0, 2, 25], size: [50, 4, 1] },   // Front
+                { pos: [-25, 2, 0], size: [1, 4, 50] },  // Left
+                { pos: [25, 2, 0], size: [1, 4, 50] }    // Right
+            ];
+
+            walls.forEach(wall => {
+                const geometry = new THREE.BoxGeometry(...wall.size);
+                const mesh = new THREE.Mesh(geometry, wallMaterial);
+                mesh.position.set(...wall.pos);
+                scene.add(mesh);
+                platforms.push(mesh);
+            });
+
+            // Platform material
+            const platformMaterial = new THREE.MeshStandardMaterial({
+                color: 0x8b4513, // Brown
+                roughness: 0.7,
+                metalness: 0.3
+            });
+
+            // Platform 1
+            const platform1 = createPlatform(10, 2, 0, 8, 1, 8, platformMaterial);
+
+            // Platform 2
+            const platform2 = createPlatform(-10, 4, 10, 6, 1, 6, platformMaterial);
+
+            // Platform 3
+            const platform3 = createPlatform(0, 6, -15, 5, 1, 5, platformMaterial);
+
+            // Ramps/Steps
+            createRamp(5, 0.5, 0, 3, 0.5, 3, Math.PI / 6, platformMaterial);
+            createRamp(-5, 2, 5, 3, 0.5, 3, Math.PI / 6, platformMaterial);
+            createRamp(-3, 4.5, -8, 3, 0.5, 3, Math.PI / 6, platformMaterial);
+
+            console.log('Environment created');
+        }
+
+        function createPlatform(x, y, z, w, h, d, material) {
+            const geometry = new THREE.BoxGeometry(w, h, d);
+            const mesh = new THREE.Mesh(geometry, material);
+            mesh.position.set(x, y, z);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            scene.add(mesh);
+            platforms.push(mesh);
+            return mesh;
+        }
+
+        function createRamp(x, y, z, w, h, d, rotation, material) {
+            const geometry = new THREE.BoxGeometry(w, h, d);
+            const mesh = new THREE.Mesh(geometry, material);
+            mesh.position.set(x, y, z);
+            mesh.rotation.z = rotation;
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            scene.add(mesh);
+            platforms.push(mesh);
+            return mesh;
+        }
+
+        // ===========================
+        // Create Stars
+        // ===========================
+        function createStars() {
+            const starGeometry = new THREE.SphereGeometry(0.5, 16, 16);
+            const starMaterial = new THREE.MeshStandardMaterial({
+                color: 0xffff00, // Yellow
+                emissive: 0xffff00,
+                emissiveIntensity: 0.5,
+                roughness: 0.3,
+                metalness: 0.8
+            });
+
+            const starPositions = [
+                [5, 0.5, 5],
+                [-5, 0.5, -5],
+                [8, 0.5, -8],
+                [-8, 0.5, 8],
+                [12, 3, 2],      // On platform 1
+                [10, 3, -2],     // On platform 1
+                [-10, 5, 10],    // On platform 2
+                [-8, 5, 8],      // On platform 2
+                [0, 7, -15],     // On platform 3
+                [2, 7, -13]      // On platform 3
+            ];
+
+            starPositions.forEach((pos, index) => {
+                const star = new THREE.Mesh(starGeometry, starMaterial.clone());
+                star.position.set(...pos);
+                star.castShadow = true;
+                star.userData.collected = false;
+                star.userData.rotationSpeed = 0.02 + Math.random() * 0.02;
+                scene.add(star);
+                stars.push(star);
+            });
+
+            console.log('Stars created:', stars.length);
+        }
+
+        // ===========================
+        // Load Character Model
+        // ===========================
+        function loadCharacter() {
+            const loader = new GLTFLoader();
+            const modelUrl = `/api/model/${modelId}`;
+
+            console.log('Loading character from:', modelUrl);
+
+            loader.load(
+                modelUrl,
+                (gltf) => {
+                    character = gltf.scene;
+
+                    // Scale and position
+                    const box = new THREE.Box3().setFromObject(character);
+                    const size = box.getSize(new THREE.Vector3());
+                    const maxDim = Math.max(size.x, size.y, size.z);
+                    const targetHeight = 2; // Make character 2 units tall
+                    const scale = targetHeight / maxDim;
+                    character.scale.setScalar(scale);
+
+                    character.position.copy(characterPosition);
+                    character.castShadow = true;
+                    character.traverse((child) => {
+                        if (child.isMesh) {
+                            child.castShadow = true;
+                        }
+                    });
+
+                    scene.add(character);
+
+                    // Setup animations if available
+                    if (gltf.animations && gltf.animations.length > 0) {
+                        characterMixer = new THREE.AnimationMixer(character);
+                        gltf.animations.forEach((clip) => {
+                            characterMixer.clipAction(clip).play();
+                        });
+                        console.log('Character animations loaded');
+                    }
+
+                    console.log('Character loaded successfully');
+                    hideLoadingScreen();
+                    startGame();
+                },
+                (progress) => {
+                    const percent = Math.round((progress.loaded / progress.total) * 100);
+                    document.getElementById('loading-text').textContent =
+                        `Loading character... ${percent}%`;
+                },
+                (error) => {
+                    console.error('Error loading character:', error);
+                    alert('Failed to load character model!');
+                    window.location.href = 'index.html';
+                }
+            );
+        }
+
+        function hideLoadingScreen() {
+            document.getElementById('loading-screen').style.display = 'none';
+        }
+
+        function startGame() {
+            gameStartTime = Date.now();
+            animate();
+        }
+
+        // ===========================
+        // Input Handling
+        // ===========================
+        window.addEventListener('keydown', (e) => {
+            keys[e.key.toLowerCase()] = true;
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.key.toLowerCase()] = false;
+        });
+
+        // ===========================
+        // Physics & Collision
+        // ===========================
+        function checkGroundCollision() {
+            // Check if on ground
+            if (characterPosition.y <= 0.5) {
+                characterPosition.y = 0.5;
+                velocity.y = 0;
+                return true;
+            }
+
+            // Check platform collisions
+            for (let platform of platforms) {
+                const platformBox = new THREE.Box3().setFromObject(platform);
+                platformBox.expandByScalar(0.5); // Character radius
+
+                if (platformBox.containsPoint(characterPosition)) {
+                    // Simple collision response - push out on Y axis
+                    if (velocity.y < 0) {
+                        characterPosition.y = platformBox.max.y + 0.5;
+                        velocity.y = 0;
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        function checkStarCollection() {
+            stars.forEach((star) => {
+                if (!star.userData.collected) {
+                    const distance = characterPosition.distanceTo(star.position);
+                    if (distance < STAR_COLLECT_DISTANCE) {
+                        collectStar(star);
+                    }
+                }
+            });
+        }
+
+        function collectStar(star) {
+            star.userData.collected = true;
+            starsCollected++;
+
+            // Animate star collection
+            const initialScale = star.scale.clone();
+            let t = 0;
+            const collectAnimation = setInterval(() => {
+                t += 0.05;
+                if (t >= 1) {
+                    scene.remove(star);
+                    clearInterval(collectAnimation);
+                } else {
+                    star.scale.setScalar(initialScale.x * (1 - t));
+                    star.position.y += 0.1;
+                }
+            }, 16);
+
+            // Update UI
+            document.getElementById('star-count').textContent = starsCollected;
+
+            console.log('Star collected! Total:', starsCollected);
+
+            // Check win condition
+            if (starsCollected === 10 && !gameWon) {
+                winGame();
+            }
+        }
+
+        function winGame() {
+            gameWon = true;
+            const elapsedTime = Math.round((Date.now() - gameStartTime) / 1000);
+            document.getElementById('time-value').textContent = elapsedTime;
+            document.getElementById('win-screen').style.display = 'block';
+            console.log('Game won in', elapsedTime, 'seconds!');
+        }
+
+        window.resetGame = function() {
+            location.reload();
+        }
+
+        // ===========================
+        // Update Loop
+        // ===========================
+        function updateGame(delta) {
+            if (!character || gameWon) return;
+
+            // Input handling
+            const moveDirection = new THREE.Vector3();
+
+            if (keys['w'] || keys['arrowup']) moveDirection.z -= 1;
+            if (keys['s'] || keys['arrowdown']) moveDirection.z += 1;
+            if (keys['a'] || keys['arrowleft']) moveDirection.x -= 1;
+            if (keys['d'] || keys['arrowright']) moveDirection.x += 1;
+
+            if (moveDirection.length() > 0) {
+                moveDirection.normalize();
+                characterPosition.x += moveDirection.x * MOVEMENT_SPEED * delta;
+                characterPosition.z += moveDirection.z * MOVEMENT_SPEED * delta;
+
+                // Rotate character to face movement direction
+                const angle = Math.atan2(moveDirection.x, moveDirection.z);
+                character.rotation.y = angle;
+            }
+
+            // Jump
+            if ((keys[' '] || keys['space']) && isOnGround) {
+                velocity.y = JUMP_FORCE;
+                isOnGround = false;
+            }
+
+            // Apply gravity
+            velocity.y += GRAVITY * delta;
+            characterPosition.y += velocity.y * delta;
+
+            // Check collisions
+            isOnGround = checkGroundCollision();
+
+            // Update character position
+            character.position.copy(characterPosition);
+
+            // Check star collection
+            checkStarCollection();
+
+            // Update camera (third-person follow)
+            const cameraOffset = new THREE.Vector3(0, 5, 10);
+            const targetCameraPos = characterPosition.clone().add(cameraOffset);
+            camera.position.lerp(targetCameraPos, 0.1);
+            camera.lookAt(characterPosition);
+
+            // Animate stars
+            stars.forEach((star) => {
+                if (!star.userData.collected) {
+                    star.rotation.y += star.userData.rotationSpeed;
+                    star.position.y += Math.sin(Date.now() * 0.002 + star.position.x) * 0.002;
+                }
+            });
+
+            // Update character animations
+            if (characterMixer) {
+                characterMixer.update(delta);
+            }
+        }
+
+        // ===========================
+        // Animation Loop
+        // ===========================
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const delta = clock.getDelta();
+            updateGame(delta);
+            renderer.render(scene, camera);
+        }
+
+        // ===========================
+        // Window Resize
+        // ===========================
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ===========================
+        // Initialize Game
+        // ===========================
+        console.log('Initializing game for model:', modelId);
+        initScene();
+        createEnvironment();
+        createStars();
+        loadCharacter();
+    </script>
+</body>
+</html>

@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Photo to Playable Game - AI Hackathon Demo</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header>
+            <h1>Photo to Playable Game</h1>
+            <p class="subtitle">Turn any photo into a 3D playable character in minutes!</p>
+        </header>
+
+        <!-- Container A: Upload -->
+        <div id="container-upload" class="container active">
+            <h2>Step 1: Upload Your Photo</h2>
+            <p class="description">Upload a photo of yourself or anyone. Best results with full-body photos!</p>
+
+            <div id="drop-zone" class="drop-zone">
+                <div class="drop-content">
+                    <svg class="upload-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                    </svg>
+                    <p class="drop-text">Drag and drop your photo here</p>
+                    <p class="drop-text-or">or</p>
+                    <label for="file-input" class="file-label">Browse Files</label>
+                    <input type="file" id="file-input" accept="image/jpeg,image/jpg,image/png" hidden>
+                    <p class="file-info">JPG or PNG, max 10MB</p>
+                </div>
+            </div>
+
+            <div id="preview-container" class="preview-container hidden">
+                <img id="preview-image" src="" alt="Preview">
+                <button id="remove-photo" class="btn-remove">Remove</button>
+            </div>
+
+            <button id="upload-btn" class="btn-primary" disabled>Upload Photo</button>
+        </div>
+
+        <!-- Container B: Image Generation -->
+        <div id="container-image" class="container hidden">
+            <h2>Step 2: Generating T-Pose Image</h2>
+            <p class="description">AI is creating a game-ready version of your photo...</p>
+
+            <div id="image-loading" class="loading-state">
+                <div class="spinner"></div>
+                <p class="loading-text">Processing with Gemini AI...</p>
+                <div class="progress-bar">
+                    <div id="progress-image" class="progress-fill"></div>
+                </div>
+                <p id="progress-text-image" class="progress-percentage">0%</p>
+            </div>
+
+            <div id="image-result" class="result-container hidden">
+                <p class="success-text">T-Pose image generated!</p>
+                <img id="generated-image" src="" alt="Generated T-Pose" class="generated-image">
+            </div>
+        </div>
+
+        <!-- Container C: 3D Model Generation -->
+        <div id="container-model" class="container hidden">
+            <h2>Step 3: Creating 3D Model</h2>
+            <p class="description">Building your playable 3D character...</p>
+
+            <div id="model-loading" class="loading-state">
+                <div class="spinner"></div>
+                <p class="loading-text">Generating 3D model with Hyper3D...</p>
+                <p class="loading-subtext">This may take 2-5 minutes</p>
+                <div class="progress-bar">
+                    <div id="progress-model" class="progress-fill"></div>
+                </div>
+                <p id="progress-text-model" class="progress-percentage">0%</p>
+            </div>
+
+            <div id="model-result" class="result-container hidden">
+                <p class="success-text">3D model created!</p>
+                <div id="model-viewer" class="model-viewer"></div>
+                <p class="viewer-hint">Drag to rotate • Scroll to zoom</p>
+            </div>
+        </div>
+
+        <!-- Container D: Actions -->
+        <div id="container-actions" class="container hidden">
+            <h2>Your Character is Ready!</h2>
+            <p class="description">Download your model or jump into the game!</p>
+
+            <div class="action-buttons">
+                <button id="download-btn" class="btn-primary btn-large">
+                    <svg class="btn-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                    </svg>
+                    Download Model (.glb)
+                </button>
+
+                <button id="play-btn" class="btn-primary btn-large btn-play">
+                    <svg class="btn-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    Play Now!
+                </button>
+            </div>
+
+            <a href="javascript:location.reload()" class="link-reset">Start Over with New Photo</a>
+        </div>
+
+        <!-- Error Display -->
+        <div id="error-container" class="error-container hidden">
+            <p class="error-text" id="error-message"></p>
+            <button id="retry-btn" class="btn-secondary">Retry</button>
+        </div>
+    </div>
+
+    <!-- Three.js and dependencies -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <!-- Main Application Script -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // ===========================
+        // State Management
+        // ===========================
+        let currentJobId = null;
+        let selectedFile = null;
+        let statusPollInterval = null;
+        let threeScene = null;
+
+        // ===========================
+        // DOM Elements
+        // ===========================
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const previewContainer = document.getElementById('preview-container');
+        const previewImage = document.getElementById('preview-image');
+        const uploadBtn = document.getElementById('upload-btn');
+        const removePhotoBtn = document.getElementById('remove-photo');
+
+        const containerUpload = document.getElementById('container-upload');
+        const containerImage = document.getElementById('container-image');
+        const containerModel = document.getElementById('container-model');
+        const containerActions = document.getElementById('container-actions');
+
+        const errorContainer = document.getElementById('error-container');
+        const errorMessage = document.getElementById('error-message');
+        const retryBtn = document.getElementById('retry-btn');
+
+        const generatedImage = document.getElementById('generated-image');
+        const modelViewer = document.getElementById('model-viewer');
+
+        const downloadBtn = document.getElementById('download-btn');
+        const playBtn = document.getElementById('play-btn');
+
+        // ===========================
+        // File Upload Handlers
+        // ===========================
+
+        // Drag and drop
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('drag-over');
+        });
+
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('drag-over');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('drag-over');
+
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                handleFileSelect(files[0]);
+            }
+        });
+
+        // File input
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFileSelect(e.target.files[0]);
+            }
+        });
+
+        // Remove photo
+        removePhotoBtn.addEventListener('click', () => {
+            selectedFile = null;
+            previewContainer.classList.add('hidden');
+            dropZone.classList.remove('hidden');
+            uploadBtn.disabled = true;
+            fileInput.value = '';
+        });
+
+        function handleFileSelect(file) {
+            // Validate file type
+            if (!file.type.match('image/(jpeg|jpg|png)')) {
+                showError('Please select a JPG or PNG image');
+                return;
+            }
+
+            // Validate file size (10MB)
+            if (file.size > 10 * 1024 * 1024) {
+                showError('File size must be less than 10MB');
+                return;
+            }
+
+            selectedFile = file;
+
+            // Show preview
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                previewImage.src = e.target.result;
+                dropZone.classList.add('hidden');
+                previewContainer.classList.remove('hidden');
+                uploadBtn.disabled = false;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // ===========================
+        // Upload Handler
+        // ===========================
+        uploadBtn.addEventListener('click', async () => {
+            if (!selectedFile) return;
+
+            try {
+                uploadBtn.disabled = true;
+                uploadBtn.textContent = 'Uploading...';
+
+                const formData = new FormData();
+                formData.append('photo', selectedFile);
+
+                const response = await fetch('/api/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    const error = await response.json();
+                    throw new Error(error.error || 'Upload failed');
+                }
+
+                const data = await response.json();
+                currentJobId = data.job_id;
+
+                console.log('Upload successful, job ID:', currentJobId);
+
+                // Hide upload container, show image generation
+                containerUpload.classList.add('hidden');
+                containerImage.classList.remove('hidden');
+
+                // Start polling for status
+                startStatusPolling();
+
+            } catch (error) {
+                console.error('Upload error:', error);
+                showError(error.message);
+                uploadBtn.disabled = false;
+                uploadBtn.textContent = 'Upload Photo';
+            }
+        });
+
+        // ===========================
+        // Status Polling
+        // ===========================
+        function startStatusPolling() {
+            // Poll every 2 seconds
+            statusPollInterval = setInterval(checkStatus, 2000);
+            checkStatus(); // Check immediately
+        }
+
+        function stopStatusPolling() {
+            if (statusPollInterval) {
+                clearInterval(statusPollInterval);
+                statusPollInterval = null;
+            }
+        }
+
+        async function checkStatus() {
+            try {
+                const response = await fetch(`/api/status/${currentJobId}`);
+
+                if (!response.ok) {
+                    throw new Error('Status check failed');
+                }
+
+                const status = await response.json();
+                console.log('Status update:', status);
+
+                // Update progress
+                updateProgress(status);
+
+                // Handle errors
+                if (status.error) {
+                    stopStatusPolling();
+                    showError(status.error);
+                    return;
+                }
+
+                // Handle stage transitions
+                if (status.stage === 'generating_image') {
+                    // Already in image generation view
+                    updateImageProgress(status.progress);
+                }
+
+                if (status.stage === 'creating_3d' && status.image_url) {
+                    // Show generated image
+                    document.getElementById('image-loading').classList.add('hidden');
+                    document.getElementById('image-result').classList.remove('hidden');
+                    generatedImage.src = status.image_url;
+
+                    // Show 3D model generation container
+                    containerModel.classList.remove('hidden');
+                    updateModelProgress(status.progress);
+                }
+
+                if (status.stage === 'ready' && status.model_url) {
+                    // Everything is complete
+                    stopStatusPolling();
+
+                    // Hide loading, show result
+                    document.getElementById('model-loading').classList.add('hidden');
+                    document.getElementById('model-result').classList.remove('hidden');
+
+                    // Load 3D model
+                    load3DModel(status.model_url);
+
+                    // Show actions
+                    containerActions.classList.remove('hidden');
+                }
+
+            } catch (error) {
+                console.error('Status check error:', error);
+            }
+        }
+
+        function updateImageProgress(progress) {
+            const progressBar = document.getElementById('progress-image');
+            const progressText = document.getElementById('progress-text-image');
+            progressBar.style.width = `${progress}%`;
+            progressText.textContent = `${Math.round(progress)}%`;
+        }
+
+        function updateModelProgress(progress) {
+            const progressBar = document.getElementById('progress-model');
+            const progressText = document.getElementById('progress-text-model');
+            progressBar.style.width = `${progress}%`;
+            progressText.textContent = `${Math.round(progress)}%`;
+        }
+
+        function updateProgress(status) {
+            if (status.stage === 'generating_image' || status.stage === 'uploading') {
+                updateImageProgress(status.progress);
+            } else if (status.stage === 'creating_3d') {
+                updateImageProgress(100);
+                updateModelProgress(status.progress);
+            } else if (status.stage === 'ready') {
+                updateImageProgress(100);
+                updateModelProgress(100);
+            }
+        }
+
+        // ===========================
+        // 3D Model Viewer
+        // ===========================
+        function load3DModel(modelUrl) {
+            // Clear previous scene if exists
+            if (threeScene) {
+                modelViewer.innerHTML = '';
+            }
+
+            // Setup Three.js scene
+            const scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x1a1a2e);
+
+            const camera = new THREE.PerspectiveCamera(
+                50,
+                modelViewer.clientWidth / modelViewer.clientHeight,
+                0.1,
+                1000
+            );
+            camera.position.set(0, 1.5, 3);
+
+            const renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(modelViewer.clientWidth, modelViewer.clientHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            modelViewer.appendChild(renderer.domElement);
+
+            // Lighting
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const spotLight = new THREE.SpotLight(0xffffff, 0.8);
+            spotLight.position.set(5, 10, 5);
+            spotLight.castShadow = true;
+            scene.add(spotLight);
+
+            const fillLight = new THREE.DirectionalLight(0x9090ff, 0.3);
+            fillLight.position.set(-5, 5, -5);
+            scene.add(fillLight);
+
+            // Orbit controls
+            const controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.minDistance = 1;
+            controls.maxDistance = 10;
+
+            // Load model
+            const loader = new GLTFLoader();
+            let model = null;
+            let mixer = null;
+
+            loader.load(
+                modelUrl,
+                (gltf) => {
+                    model = gltf.scene;
+
+                    // Center and scale model
+                    const box = new THREE.Box3().setFromObject(model);
+                    const center = box.getCenter(new THREE.Vector3());
+                    const size = box.getSize(new THREE.Vector3());
+
+                    const maxDim = Math.max(size.x, size.y, size.z);
+                    const scale = 2 / maxDim;
+                    model.scale.setScalar(scale);
+
+                    model.position.sub(center.multiplyScalar(scale));
+
+                    scene.add(model);
+
+                    // Check for animations
+                    if (gltf.animations && gltf.animations.length > 0) {
+                        mixer = new THREE.AnimationMixer(model);
+                        gltf.animations.forEach((clip) => {
+                            mixer.clipAction(clip).play();
+                        });
+                    }
+
+                    console.log('Model loaded successfully');
+                },
+                (progress) => {
+                    console.log('Loading model:', (progress.loaded / progress.total * 100) + '%');
+                },
+                (error) => {
+                    console.error('Error loading model:', error);
+                    showError('Failed to load 3D model');
+                }
+            );
+
+            // Animation variables
+            let time = 0;
+            const clock = new THREE.Clock();
+
+            // Animation loop
+            function animate() {
+                requestAnimationFrame(animate);
+
+                time += 0.01;
+                const delta = clock.getDelta();
+
+                if (model) {
+                    // Rotation animation
+                    model.rotation.y += 0.01;
+
+                    // Gentle bounce
+                    model.position.y += Math.sin(time) * 0.002;
+
+                    // Update animations if they exist
+                    if (mixer) {
+                        mixer.update(delta);
+                    }
+                }
+
+                // Orbit the spotlight
+                spotLight.position.x = Math.cos(time * 0.5) * 5;
+                spotLight.position.z = Math.sin(time * 0.5) * 5;
+
+                controls.update();
+                renderer.render(scene, camera);
+            }
+
+            animate();
+
+            // Handle window resize
+            window.addEventListener('resize', () => {
+                camera.aspect = modelViewer.clientWidth / modelViewer.clientHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(modelViewer.clientWidth, modelViewer.clientHeight);
+            });
+
+            threeScene = { scene, camera, renderer, controls };
+        }
+
+        // ===========================
+        // Action Handlers
+        // ===========================
+        downloadBtn.addEventListener('click', () => {
+            window.location.href = `/api/download/${currentJobId}`;
+        });
+
+        playBtn.addEventListener('click', () => {
+            window.open(`/static/game.html?model=${currentJobId}`, '_blank');
+        });
+
+        retryBtn.addEventListener('click', () => {
+            location.reload();
+        });
+
+        // ===========================
+        // Error Handling
+        // ===========================
+        function showError(message) {
+            errorMessage.textContent = message;
+            errorContainer.classList.remove('hidden');
+        }
+
+        function hideError() {
+            errorContainer.classList.add('hidden');
+        }
+
+        // ===========================
+        // Initialize
+        // ===========================
+        console.log('Photo to Game application loaded');
+    </script>
+</body>
+</html>
